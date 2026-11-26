@@ -1,0 +1,26 @@
+experiment: triplet_baseline
+seed: 2026
+data:
+  root: data/dataset_a
+  split_file: data/splits/dataset_a_seed2026.json
+  image_size: 224
+  min_images_per_identity: 2
+model:
+  embedding_dim: 128
+  pretrained: true
+loss:
+  name: triplet
+  margin: 0.2
+train:
+  epochs: 20
+  batch_size: 32
+  lr: 0.0001
+  weight_decay: 0.00001
+  num_workers: 2
+  augmentation: true
+  checkpoint: results/checkpoints/triplet.pt
+evaluation:
+  pairs_per_identity: 20
+  impostor_pairs: 10000
+  calibration: platt
+  cross_dataset_root: data/dataset_b

@@ -1,0 +1,14 @@
+# Sensitive/local biometric data and generated artifacts
+data/dataset_*/
+data/splits/*.json
+results/*
+!results/.gitkeep
+checkpoints/
+*.pt
+*.pth
+
+# Python environment/cache
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
