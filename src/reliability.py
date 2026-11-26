@@ -6,9 +6,14 @@ from sklearn.linear_model import LogisticRegression
 from PIL import Image
 
 
-def fit_calibrator(scores, labels, method="platt"):
+def fit_calibrator(scores, labels, method="platt", platt_c=1e6):
+    """Fit only on validation pairs.
+
+    The posterior is conditional on the sampled genuine/impostor prevalence;
+    it is not a deployment probability unless that prevalence is justified.
+    """
     scores, labels = np.asarray(scores), np.asarray(labels)
-    if method == "platt": return LogisticRegression(random_state=0).fit(scores[:, None], labels)
+    if method == "platt": return LogisticRegression(C=platt_c, random_state=0, max_iter=1000).fit(scores[:, None], labels)
     if method == "isotonic": return IsotonicRegression(out_of_bounds="clip").fit(scores, labels)
     raise ValueError("method must be platt or isotonic")
 

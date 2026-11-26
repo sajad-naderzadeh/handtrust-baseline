@@ -23,6 +23,23 @@ def verification_metrics(scores, labels):
         valid = np.where(fpr <= target)[0]; result[f"fnmr_at_fmr_{target}"] = float(fnr[valid[-1]]) if len(valid) else 1.0
     return result
 
+
+def validation_threshold(scores, labels, operating_point="eer"):
+    """Choose a decision threshold solely from validation pairs."""
+    scores, labels = np.asarray(scores), np.asarray(labels)
+    fpr, tpr, thresholds = roc_curve(labels, scores)
+    fnr = 1 - tpr
+    if operating_point == "eer":
+        index = int(np.argmin(np.abs(fpr - fnr)))
+    elif operating_point.startswith("fmr_"):
+        target = float(operating_point.removeprefix("fmr_"))
+        valid = np.flatnonzero(fpr <= target)
+        if not len(valid): raise ValueError(f"No validation threshold satisfies FMR <= {target}.")
+        index = int(valid[-1])
+    else:
+        raise ValueError("operating_point must be 'eer' or 'fmr_<rate>'")
+    return float(thresholds[index]), {"operating_point": operating_point, "validation_fmr": float(fpr[index]), "validation_fnmr": float(fnr[index])}
+
 def sample_pairs(embeddings, labels, genuine_per_id=20, impostors=10000, seed=2026, return_pairs=False):
     rng = random.Random(seed); by_id = {}
     for i, label in enumerate(labels): by_id.setdefault(label, []).append(i)
@@ -31,6 +48,9 @@ def sample_pairs(embeddings, labels, genuine_per_id=20, impostors=10000, seed=20
         possible = [(a,b) for n,a in enumerate(indices) for b in indices[n+1:]]; rng.shuffle(possible)
         pairs += [(a,b,1) for a,b in possible[:genuine_per_id]]
     ids = list(by_id)
+    if len(ids) < 2 and impostors:
+        raise ValueError("Impostor-pair sampling needs at least two identities.")
+    if impostors is None: impostors = len(pairs)
     for _ in range(impostors):
         a,b = rng.sample(ids, 2); pairs.append((rng.choice(by_id[a]), rng.choice(by_id[b]), 0))
     scores = [float(np.dot(embeddings[a], embeddings[b])) for a,b,_ in pairs]
@@ -54,16 +74,18 @@ def main():
     test = PalmDataset(d["root"], d["split_file"], "test", build_transform(d["image_size"]))
     val_s,val_y = sample_pairs(*embed(model,val), ev["pairs_per_identity"], ev["impostor_pairs"], cfg["seed"])
     test_s,test_y,pairs = sample_pairs(*embed(model,test), ev["pairs_per_identity"], ev["impostor_pairs"], cfg["seed"]+1, return_pairs=True)
-    threshold = float(np.median(val_s[val_y==1])) # validation-derived operating reference; report alongside full ROC metrics
-    cal = fit_calibrator(val_s, val_y, ev["calibration"]); probs = calibrated_probability(cal,test_s)
+    threshold, threshold_report = validation_threshold(val_s, val_y, ev.get("threshold_operating_point", "eer"))
+    # Balanced validation pair sampling makes calibration's reference prevalence explicit.
+    cal_s, cal_y = sample_pairs(*embed(model,val), ev["pairs_per_identity"], None, cfg["seed"])
+    cal = fit_calibrator(cal_s, cal_y, ev["calibration"], ev.get("platt_c", 1e6)); probs = calibrated_probability(cal,test_s)
     image_quality = [laplacian_variance(Image.open(path)) for path, _ in test.samples]
     pair_quality = [(image_quality[a] + image_quality[b]) / 2 for a,b,_ in pairs]
-    output = {"test": verification_metrics(test_s,test_y), "calibration": ece_brier(probs,test_y), "risk_coverage": risk_coverage(test_s,test_y,threshold), "quality_risk_coverage": quality_risk_coverage(test_s,test_y,pair_quality,threshold), "threshold_reference": threshold}
+    output = {"test": verification_metrics(test_s,test_y), "calibration": {**ece_brier(probs,test_y), "method": ev["calibration"], "platt_c": ev.get("platt_c", 1e6), "validation_pair_prevalence": float(cal_y.mean()), "warning": "Probabilities are conditional on the sampled pair prevalence and are not deployment probabilities."}, "risk_coverage": risk_coverage(test_s,test_y,threshold), "quality_risk_coverage": quality_risk_coverage(test_s,test_y,pair_quality,threshold), "threshold": {"value": threshold, **threshold_report}}
     # Same fixed pairing procedure per condition makes ΔEER directly comparable.
     clean_eer = output["test"]["eer"]; corruption_rows = []
     for kind in ("brightness", "contrast", "blur", "noise", "jpeg", "rotate", "translate"):
         for level in (1, 2, 3):
-            corrupted = CorruptedPalmDataset(d["root"], d["split_file"], "test", build_transform(d["image_size"]), corruption=kind, level=level)
+            corrupted = CorruptedPalmDataset(d["root"], d["split_file"], "test", build_transform(d["image_size"]), corruption=kind, level=level, base_seed=cfg["seed"])
             scores, labels = sample_pairs(*embed(model, corrupted), ev["pairs_per_identity"], ev["impostor_pairs"], cfg["seed"]+1)
             metrics = verification_metrics(scores, labels)
             corruption_rows.append({"corruption": kind, "level": level, "eer": metrics["eer"], "delta_eer": metrics["eer"] - clean_eer})
@@ -73,7 +95,8 @@ def main():
     if cross_root.is_dir():
         cross = PalmDataset(cross_root, transform=build_transform(d["image_size"]))
         cs, cy = sample_pairs(*embed(model, cross), ev["pairs_per_identity"], ev["impostor_pairs"], cfg["seed"]+2)
-        output["cross_dataset"] = verification_metrics(cs, cy)
+        cross_metrics = verification_metrics(cs, cy)
+        output["cross_dataset"] = {**cross_metrics, "delta_eer": cross_metrics["eer"] - clean_eer, "protocol": "No fine-tuning on dataset B."}
     else:
         output["cross_dataset"] = {"status": "skipped", "reason": f"Dataset directory unavailable: {cross_root}"}
     out = Path("results") / cfg["experiment"]; out.mkdir(parents=True, exist_ok=True); (out/"metrics.json").write_text(json.dumps(output,indent=2))
@@ -83,6 +106,8 @@ def main():
         writer.writeheader(); writer.writerows(corruption_rows)
     fpr,fnr,_ = det_curve(test_y,test_s); plt.figure(); plt.plot(fpr,fnr); plt.xscale("log"); plt.yscale("log"); plt.xlabel("FMR"); plt.ylabel("FNMR"); plt.grid(); plt.savefig(out/"det.png",dpi=160,bbox_inches="tight"); plt.close()
     plt.figure(); plt.hist(test_s[test_y==1],bins=40,alpha=.65,label="genuine"); plt.hist(test_s[test_y==0],bins=40,alpha=.65,label="impostor"); plt.legend(); plt.xlabel("cosine similarity"); plt.savefig(out/"scores.png",dpi=160,bbox_inches="tight"); plt.close()
+    curve = output["calibration"]["curve"]
+    plt.figure(); plt.plot([0, 1], [0, 1], "--", color="grey", label="perfect"); plt.plot(curve["mean_probability"], curve["fraction_positive"], marker="o", label="test"); plt.xlabel("mean predicted probability"); plt.ylabel("observed genuine fraction"); plt.legend(); plt.savefig(out/"reliability.png", dpi=160, bbox_inches="tight"); plt.close()
     print(json.dumps(output["test"], indent=2)); print(f"Wrote {out}")
 
 if __name__ == "__main__": main()

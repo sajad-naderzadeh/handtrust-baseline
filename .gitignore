@@ -3,6 +3,7 @@ data/dataset_*/
 data/splits/*.json
 results/*
 !results/.gitkeep
+# Commit only curated, provenance-documented figures copied to docs/figures/.
 checkpoints/
 *.pt
 *.pth

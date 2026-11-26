@@ -1,6 +1,6 @@
 import numpy as np
 
-from src.evaluate import sample_pairs, verification_metrics
+from src.evaluate import sample_pairs, validation_threshold, verification_metrics
 
 
 def test_verification_metrics_on_perfectly_separated_scores():
@@ -20,3 +20,11 @@ def test_pair_sampling_is_deterministic():
     assert np.array_equal(one[0], two[0])
     assert np.array_equal(one[1], two[1])
     assert one[2] == two[2]
+
+
+def test_threshold_is_selected_from_validation_eer_not_genuine_median():
+    scores = np.array([0.95, 0.80, 0.40, 0.10])
+    labels = np.array([1, 1, 0, 0])
+    threshold, report = validation_threshold(scores, labels, "eer")
+    assert threshold <= 0.80
+    assert report["validation_fnmr"] == 0.0

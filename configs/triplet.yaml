@@ -18,9 +18,15 @@ train:
   weight_decay: 0.00001
   num_workers: 2
   augmentation: true
+  device: auto
+  identities_per_batch: 8
+  samples_per_identity: 4
+  early_stopping_patience: 5
   checkpoint: results/checkpoints/triplet.pt
 evaluation:
   pairs_per_identity: 20
   impostor_pairs: 10000
   calibration: platt
+  platt_c: 1000000.0
+  threshold_operating_point: eer
   cross_dataset_root: data/dataset_b

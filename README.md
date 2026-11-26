@@ -37,11 +37,14 @@ Run the ArcFace comparison with `configs/arcface.yaml`. Change `augmentation` to
 - **Model:** ImageNet-pretrained ResNet-18 with a 128-dimensional L2-normalised embedding and cosine similarity.
 - **Loss comparison:** batch-hard Triplet versus ArcFace angular-margin classification.
 - **Splits:** identity-disjoint, deterministic seed, stored manifest. Do not tune threshold, calibrator, or model on test pairs.
+- **Training selection:** batch-hard Triplet uses deterministic P×K batches (default 8 identities × 4 images). The best checkpoint is selected by validation EER; each run records its resolved config, git hash, device, and training history.
 - **Verification:** sampled genuine/impostor pairs, EER, FNMR@FMR=1%, and FNMR@FMR=0.1%.
 - **Robustness:** seven controlled synthetic corruptions at three severities. `ΔEER` uses clean test EER as the reference.
-- **Reliability:** Platt or isotonic calibration fitted only on validation pairs; ECE and Brier on test. Risk–coverage rejects pairs nearest a validation-derived decision reference.
+- **Reliability:** Platt or isotonic calibration fitted only on validation pairs; ECE and Brier on test. The default calibration set has balanced genuine/impostor pairs and its reported probability is conditional on that sampling prevalence—it is not a deployment probability. Risk–coverage rejects pairs nearest an EER-derived validation threshold.
 
 The default quality proxy is available in `src/reliability.py` (variance of Laplacian) for a separate low-quality-rejection analysis. Any claim that rejection improves performance must report both retained coverage and risk, and should include failure cases.
+
+`results/` is intentionally ignored because it can contain checkpoints and run artifacts. After a real, documented run, copy only selected figures with their result provenance to `docs/figures/` before embedding them in this README.
 
 ## Limitations
 
