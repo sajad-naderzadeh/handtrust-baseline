@@ -5,8 +5,12 @@ import numpy as np
 import torch, yaml
 from torch import nn
 from torch.utils.data import DataLoader
-from datasets import PalmDataset, build_transform
-from models import PalmEmbedder, ArcFaceHead, batch_hard_triplet
+try:
+    from .datasets import PalmDataset, build_transform
+    from .models import PalmEmbedder, ArcFaceHead, batch_hard_triplet
+except ImportError:  # direct execution: python src/train.py
+    from datasets import PalmDataset, build_transform
+    from models import PalmEmbedder, ArcFaceHead, batch_hard_triplet
 
 
 def seed_everything(seed):

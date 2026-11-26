@@ -41,7 +41,10 @@ class CorruptedPalmDataset(PalmDataset):
     def __init__(self, *args, corruption, level, **kwargs):
         super().__init__(*args, **kwargs); self.corruption, self.level = corruption, level
     def __getitem__(self, index):
-        from corruptions import corrupt
+        try:
+            from .corruptions import corrupt
+        except ImportError:  # direct execution from src/
+            from corruptions import corrupt
         path, label = self.samples[index]
         image = corrupt(Image.open(path).convert("RGB"), self.corruption, self.level)
         return (self.transform(image) if self.transform else image), label, str(path)

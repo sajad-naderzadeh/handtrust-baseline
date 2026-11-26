@@ -5,9 +5,14 @@ import matplotlib.pyplot as plt
 import numpy as np, torch, yaml
 from sklearn.metrics import det_curve, roc_curve
 from torch.utils.data import DataLoader
-from datasets import PalmDataset, CorruptedPalmDataset, build_transform
-from models import PalmEmbedder
-from reliability import fit_calibrator, calibrated_probability, ece_brier, risk_coverage, laplacian_variance, quality_risk_coverage
+try:
+    from .datasets import PalmDataset, CorruptedPalmDataset, build_transform
+    from .models import PalmEmbedder
+    from .reliability import fit_calibrator, calibrated_probability, ece_brier, risk_coverage, laplacian_variance, quality_risk_coverage
+except ImportError:  # direct execution: python src/evaluate.py
+    from datasets import PalmDataset, CorruptedPalmDataset, build_transform
+    from models import PalmEmbedder
+    from reliability import fit_calibrator, calibrated_probability, ece_brier, risk_coverage, laplacian_variance, quality_risk_coverage
 from PIL import Image
 
 def verification_metrics(scores, labels):
